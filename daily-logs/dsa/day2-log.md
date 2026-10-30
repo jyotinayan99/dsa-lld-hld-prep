@@ -13,7 +13,7 @@
 - **Graph Traversal:** Always mark nodes as visited *before* recursively exploring neighbors to prevent infinite loops.
 - **DP Bound Check:** Account for single-element/boundary edge cases during initialization.
 
-### ⏭️ Revision Queue & Next
+### ⏭️ Carry Forward / Next
 - **Revision:** Reattempt all 4 problems without hints before next sprint session.
 - **Day 3 Focus:** Continue DSA sprint progression.
 

@@ -15,7 +15,7 @@
 - **Space Optimization:** Compress 2D grid DP to 1D when transitions depend only on current and previous row elements.
 - **Gotchas:** Watch out for parameter mismatches in recursive calls and incorrect base case initializations (`dp[0][0] = 1`).
 
-### ⏭️ Revision Queue & Next
+### ⏭️ Carry Forward / Next
 - **Pending Reattempts:** Two Sum, Best Time to Buy/Sell, Contains Duplicate, Product Except Self, Maximum Subarray, Number of Islands, Coin Change, Longest Substring, Course Schedule, Unique Paths.
 - **Day 5 Focus:** Graph + DP with targeted revision of pending items.
 

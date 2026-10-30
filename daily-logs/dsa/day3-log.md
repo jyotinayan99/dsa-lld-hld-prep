@@ -15,7 +15,7 @@
 - **Sliding Window:** Window boundaries must move monotonically forward; use last-seen index mapping to jump left pointers safely.
 - **Gotchas:** Watch out for inverted queue checks (`while(!q.empty())`) and syntax slips in ternary return statements.
 
-### ⏭️ Revision Queue & Next
+### ⏭️ Carry Forward / Next
 - **Pending Reattempts:** Day 1 block & Day 2 block (no-hint execution required).
 - **Day 4 Focus:** Continue DSA sprint progression.
 
