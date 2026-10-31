@@ -21,5 +21,3 @@
 ### ⏭️ Carry Forward / Next
 - **Strict revisions cleared:** 8 — House Robber, Rotting Oranges, Coin Change, Longest Substring, Number of Islands, Maximum Subarray, Product of Array Except Self, Course Schedule.
 - **Pending reattempts:** Two Sum, Best Time to Buy and Sell Stock, Contains Duplicate, Unique Paths, Number of Provinces, Decode Ways.
-
-> Historical record preserved from uploaded log. Backfill repairs links; new reference code is not the original submission. Dates and assessments are user-provided, not independently reverified.

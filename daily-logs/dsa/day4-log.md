@@ -18,5 +18,3 @@
 ### ⏭️ Carry Forward / Next
 - **Pending Reattempts:** Two Sum, Best Time to Buy/Sell, Contains Duplicate, Product Except Self, Maximum Subarray, Number of Islands, Coin Change, Longest Substring, Course Schedule, Unique Paths.
 - **Day 5 Focus:** Graph + DP with targeted revision of pending items.
-
-> Historical record preserved from uploaded log. Backfill repairs links; new reference code is not the original submission. Dates and assessments are user-provided, not independently reverified.

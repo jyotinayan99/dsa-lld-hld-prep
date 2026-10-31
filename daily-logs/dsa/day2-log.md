@@ -16,5 +16,3 @@
 ### ⏭️ Carry Forward / Next
 - **Revision:** Reattempt all 4 problems without hints before next sprint session.
 - **Day 3 Focus:** Continue DSA sprint progression.
-
-> Historical record preserved from uploaded log. Backfill repairs links; new reference code is not the original submission. Dates and assessments are user-provided, not independently reverified.

@@ -18,5 +18,3 @@
 ### ⏭️ Carry Forward / Next
 - **Pending Reattempts:** Day 1 block & Day 2 block (no-hint execution required).
 - **Day 4 Focus:** Continue DSA sprint progression.
-
-> Historical record preserved from uploaded log. Backfill repairs links; new reference code is not the original submission. Dates and assessments are user-provided, not independently reverified.
