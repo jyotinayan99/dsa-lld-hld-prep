@@ -1,0 +1,465 @@
+﻿
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace ParkingLot;
+
+// ============================================================
+// 1. SpotType
+// ============================================================
+
+public enum SpotType
+{
+    Motor = 0,
+    Car = 1,
+    Truck = 2
+}
+
+// ============================================================
+// 2. ParkingSpot
+// ============================================================
+
+public sealed class ParkingSpot
+{
+    private Vehicle? _vehicle;
+
+    public Guid SpotId { get; }
+    public SpotType SpotType { get; }
+
+    public bool IsAvailable => _vehicle is null;
+
+    public ParkingSpot(Guid spotId, SpotType spotType)
+    {
+        if (spotId == Guid.Empty)
+            throw new ArgumentException(
+                "Spot ID cannot be empty.", nameof(spotId));
+
+        if (!Enum.IsDefined(spotType))
+            throw new ArgumentOutOfRangeException(nameof(spotType));
+
+        SpotId = spotId;
+        SpotType = spotType;
+    }
+
+    public bool CanPark(Vehicle vehicle)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+
+        return (SpotType, vehicle.VehicleType) switch
+        {
+            (SpotType.Motor, VehicleType.Motor) => true,
+
+            (SpotType.Car,
+                VehicleType.Motor or VehicleType.Car) => true,
+
+            (SpotType.Truck,
+                VehicleType.Motor or VehicleType.Car
+                or VehicleType.Truck) => true,
+
+            _ => false
+        };
+    }
+
+    // Only ParkingLot should modify occupancy.
+    internal bool TryPark(Vehicle vehicle)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+
+        if (!IsAvailable || !CanPark(vehicle))
+            return false;
+
+        _vehicle = vehicle;
+        return true;
+    }
+
+    internal bool TryRelease(Vehicle vehicle)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+
+        if (!ReferenceEquals(_vehicle, vehicle))
+            return false;
+
+        _vehicle = null;
+        return true;
+    }
+}
+
+// ============================================================
+// 3. VehicleType
+// ============================================================
+
+public enum VehicleType
+{
+    Motor = 0,
+    Car = 1,
+    Truck = 2
+}
+
+// ============================================================
+// 4. Vehicle
+// ============================================================
+
+public sealed class Vehicle
+{
+    public string LicensePlate { get; }
+    public VehicleType VehicleType { get; }
+
+    public Vehicle(string licensePlate, VehicleType vehicleType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(licensePlate);
+
+        if (!Enum.IsDefined(vehicleType))
+            throw new ArgumentOutOfRangeException(
+                nameof(vehicleType));
+
+        LicensePlate = licensePlate.Trim().ToUpperInvariant();
+        VehicleType = vehicleType;
+    }
+}
+
+// ============================================================
+// 5. TicketStatus
+// ============================================================
+
+public enum TicketStatus
+{
+    Active = 0,
+    Closed = 1
+}
+
+// ============================================================
+// 6. Ticket
+// ============================================================
+
+public sealed class Ticket
+{
+    public Guid TicketId { get; }
+    public Vehicle Vehicle { get; }
+    public Guid ParkingSpotId { get; }
+    public int FloorNumber { get; }
+
+    public DateTimeOffset EntryTime { get; }
+    public DateTimeOffset? ExitTime { get; private set; }
+
+    public TicketStatus Status { get; private set; }
+
+    internal Ticket(
+        Vehicle vehicle,
+        Guid parkingSpotId,
+        int floorNumber,
+        DateTimeOffset entryTime)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+
+        TicketId = Guid.NewGuid();
+        Vehicle = vehicle;
+        ParkingSpotId = parkingSpotId;
+        FloorNumber = floorNumber;
+        EntryTime = entryTime;
+        Status = TicketStatus.Active;
+    }
+
+    internal void Close(DateTimeOffset exitTime)
+    {
+        if (Status != TicketStatus.Active)
+            throw new InvalidOperationException(
+                "Ticket is already closed.");
+
+        if (exitTime < EntryTime)
+            throw new ArgumentException(
+                "Exit time cannot be before entry time.",
+                nameof(exitTime));
+
+        ExitTime = exitTime;
+        Status = TicketStatus.Closed;
+    }
+}
+
+// ============================================================
+// 7. ParkingFloor
+// ============================================================
+
+public sealed class ParkingFloor
+{
+    private readonly IReadOnlyList<ParkingSpot> _spots;
+
+    public int FloorNumber { get; }
+
+    public IReadOnlyList<ParkingSpot> Spots => _spots;
+
+    public ParkingFloor(
+        IEnumerable<ParkingSpot> parkingSpots,
+        int floorNumber)
+    {
+        ArgumentNullException.ThrowIfNull(parkingSpots);
+
+        var spots = parkingSpots.ToList();
+
+        if (spots.Any(s => s is null))
+            throw new ArgumentException(
+                "Parking spots cannot contain null.",
+                nameof(parkingSpots));
+
+        if (spots.Select(s => s.SpotId).Distinct().Count()
+            != spots.Count)
+        {
+            throw new ArgumentException(
+                "Duplicate spot IDs on the same floor.",
+                nameof(parkingSpots));
+        }
+
+        FloorNumber = floorNumber;
+        _spots = spots.AsReadOnly();
+    }
+}
+
+// ============================================================
+// 8. ISpotFinderStrategy
+// ============================================================
+
+public interface ISpotFinderStrategy
+{
+    ParkingSpot? FindSpot(
+        IReadOnlyList<ParkingFloor> floors,
+        Vehicle vehicle);
+}
+
+// ============================================================
+// 9. IPricingStrategy
+// ============================================================
+
+public interface IPricingStrategy
+{
+    decimal CalculateTotal(
+        Ticket ticket,
+        DateTimeOffset exitTime);
+}
+
+// ============================================================
+// 10. ParkingLot
+// ============================================================
+
+public sealed class ParkingLot
+{
+    // One lock protects the entire parking/unparking workflow.
+    private readonly Lock _lock = new();
+
+    private readonly ISpotFinderStrategy _spotFinder;
+    private readonly IPricingStrategy _pricingStrategy;
+
+    private readonly IReadOnlyList<ParkingFloor> _floors;
+
+    private readonly Dictionary<Guid, Ticket> _activeTickets = new();
+
+    private readonly Dictionary<string, Guid> _activeVehicles =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly Dictionary<Guid, ParkingSpot> _spotsById = new();
+
+    public IReadOnlyList<ParkingFloor> Floors => _floors;
+
+    public ParkingLot(
+        IEnumerable<ParkingFloor> parkingFloors,
+        ISpotFinderStrategy spotFinder,
+        IPricingStrategy pricingStrategy)
+    {
+        ArgumentNullException.ThrowIfNull(parkingFloors);
+        ArgumentNullException.ThrowIfNull(spotFinder);
+        ArgumentNullException.ThrowIfNull(pricingStrategy);
+
+        var floors = parkingFloors.ToList();
+
+        if (floors.Any(f => f is null))
+            throw new ArgumentException(
+                "Parking floors cannot contain null.",
+                nameof(parkingFloors));
+
+        if (floors.Select(f => f.FloorNumber).Distinct().Count()
+            != floors.Count)
+        {
+            throw new ArgumentException(
+                "Duplicate floor numbers.",
+                nameof(parkingFloors));
+        }
+
+        foreach (var spot in floors.SelectMany(f => f.Spots))
+        {
+            if (!_spotsById.TryAdd(spot.SpotId, spot))
+            {
+                throw new ArgumentException(
+                    $"Duplicate spot ID: {spot.SpotId}",
+                    nameof(parkingFloors));
+            }
+
+            if (!spot.IsAvailable)
+                throw new ArgumentException(
+                    "All spots must initially be empty.",
+                    nameof(parkingFloors));
+        }
+
+        _floors = floors.AsReadOnly();
+        _spotFinder = spotFinder;
+        _pricingStrategy = pricingStrategy;
+    }
+
+    public Ticket ParkVehicle(Vehicle vehicle)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+
+        lock (_lock)
+        {
+            if (_activeVehicles.ContainsKey(vehicle.LicensePlate))
+            {
+                throw new InvalidOperationException(
+                    "Vehicle is already parked.");
+            }
+
+            var spot = _spotFinder.FindSpot(_floors, vehicle) ?? throw new InvalidOperationException(
+                    "No available compatible parking spot.");
+
+            // Protect against invalid or custom strategy results.
+            if (!_spotsById.TryGetValue(spot.SpotId, out var ownedSpot) || !ReferenceEquals(spot, ownedSpot))
+            {
+                throw new InvalidOperationException(
+                    "Strategy returned a spot outside this parking lot.");
+            }
+
+            if (!spot.TryPark(vehicle))
+                throw new InvalidOperationException(
+                    "Selected parking spot is unavailable.");
+
+            try
+            {
+                var floor = _floors.First(f =>
+                    f.Spots.Any(s => ReferenceEquals(s, spot)));
+
+                var ticket = new Ticket(
+                    vehicle,
+                    spot.SpotId,
+                    floor.FloorNumber,
+                    DateTimeOffset.UtcNow);
+
+                _activeTickets.Add(ticket.TicketId, ticket);
+
+                _activeVehicles.Add(
+                    vehicle.LicensePlate,
+                    ticket.TicketId);
+
+                return ticket;
+            }
+            catch
+            {
+                // Roll back occupancy and any partially added state.
+                var ticketIds = _activeTickets
+                    .Where(e => ReferenceEquals(e.Value.Vehicle, vehicle))
+                    .Select(e => e.Key)
+                    .ToList();
+
+                foreach (var id in ticketIds)
+                    _activeTickets.Remove(id);
+
+                _activeVehicles.Remove(vehicle.LicensePlate);
+                spot.TryRelease(vehicle);
+                throw;
+            }
+        }
+    }
+
+    public decimal UnParkVehicle(
+        Guid ticketId,
+        DateTimeOffset? exitTime = null)
+    {
+        lock (_lock)
+        {
+            if (!_activeTickets.TryGetValue(ticketId, out var ticket))
+            {
+                throw new KeyNotFoundException(
+                    $"Active ticket {ticketId} not found.");
+            }
+
+            var effectiveExit = exitTime ?? DateTimeOffset.UtcNow;
+
+            if (effectiveExit < ticket.EntryTime)
+                throw new ArgumentException(
+                    "Exit time cannot be before entry time.",
+                    nameof(exitTime));
+
+            // Pricing happens before modifying any state.
+            var amount = _pricingStrategy.CalculateTotal(
+                ticket, effectiveExit);
+
+            var spot = _spotsById[ticket.ParkingSpotId];
+
+            if (!spot.TryRelease(ticket.Vehicle))
+                throw new InvalidOperationException(
+                    "Parking spot ownership mismatch.");
+
+            ticket.Close(effectiveExit);
+
+            _activeTickets.Remove(ticketId);
+            _activeVehicles.Remove(ticket.Vehicle.LicensePlate);
+
+            return amount;
+        }
+    }
+}
+
+// ============================================================
+// 11. NearestSpotFinderStrategy
+// ============================================================
+
+public sealed class NearestSpotFinderStrategy : ISpotFinderStrategy
+{
+    public ParkingSpot? FindSpot(
+        IReadOnlyList<ParkingFloor> floors,
+        Vehicle vehicle)
+    {
+        ArgumentNullException.ThrowIfNull(floors);
+        ArgumentNullException.ThrowIfNull(vehicle);
+
+        return floors
+            .SelectMany(f => f.Spots)
+            .FirstOrDefault(s =>
+                s.IsAvailable && s.CanPark(vehicle));
+    }
+}
+
+// ============================================================
+// 12. HourlyPricingStrategy
+// ============================================================
+
+public sealed class HourlyPricingStrategy : IPricingStrategy
+{
+    private readonly decimal _hourlyRate;
+
+    public HourlyPricingStrategy(decimal hourlyRate = 20m)
+    {
+        if (hourlyRate <= 0)
+            throw new ArgumentOutOfRangeException(
+                nameof(hourlyRate),
+                "Hourly rate must be positive.");
+
+        _hourlyRate = hourlyRate;
+    }
+
+    public decimal CalculateTotal(
+        Ticket ticket,
+        DateTimeOffset exitTime)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+
+        var elapsed = exitTime - ticket.EntryTime;
+
+        if (elapsed < TimeSpan.Zero)
+            throw new ArgumentException(
+                "Exit time cannot be before entry time.",
+                nameof(exitTime));
+
+        var billableHours = Math.Max(
+            1m,
+            (decimal)Math.Ceiling(elapsed.TotalHours));
+
+        return billableHours * _hourlyRate;
+    }
+}

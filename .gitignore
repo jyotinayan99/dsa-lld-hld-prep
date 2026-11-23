@@ -5,3 +5,68 @@ build/
 *.obj
 input.txt
 output.txt
+
+
+# =====================================
+# .NET / C# Build Outputs
+# =====================================
+**/bin/
+**/obj/
+**/out/
+**/publish/
+
+# =====================================
+# Visual Studio / IDE
+# =====================================
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# =====================================
+# Rider / ReSharper
+# =====================================
+_ReSharper*/
+*.DotSettings.user
+*.sln.iml
+
+# =====================================
+# Test Results and Coverage
+# =====================================
+TestResults/
+**/TestResults/
+coverage/
+coverage*.xml
+*.coverage
+*.coveragexml
+
+# =====================================
+# Temporary Files
+# =====================================
+*.tmp
+*.temp
+*.bak
+*.log
+*.cache
+*~
+.DS_Store
+Thumbs.db
+
+# =====================================
+# NuGet Generated Packages
+# =====================================
+*.nupkg
+*.snupkg
+packages/
+
+# =====================================
+# Local Environment / Secrets
+# =====================================
+.env
+.env.*
+!.env.example
+**/secrets.json
