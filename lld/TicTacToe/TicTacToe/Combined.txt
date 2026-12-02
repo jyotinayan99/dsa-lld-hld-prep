@@ -1,0 +1,134 @@
+﻿// ==================== Program.cs ====================
+
+// ==================== Game.cs ====================
+namespace TicTacToe;
+
+public enum GameState { NotStarted, InProgress, Won, Draw }
+
+public class Game
+{
+      private readonly List<Player> _players = [];
+      private readonly Board _board = new();
+      private int _currentPlayerIndex = 0;
+
+      public GameState State { get; private set; } = GameState.NotStarted;
+      public Player CurrentPlayer => _players[_currentPlayerIndex];
+      public Player? Winner { get; private set; }
+      public void DisplayBoard() => _board.DisplayBoard();
+
+      public void StartGame(IEnumerable<Player> players)
+      {
+            ArgumentNullException.ThrowIfNull(players);
+
+            var playerList = players.ToList();
+
+            if (playerList.Count != 2)
+                  throw new ArgumentException(
+                      "Exactly two players are required.", nameof(players));
+
+            if (playerList.Select(p => p.Piece).Distinct().Count() != 2)
+                  throw new ArgumentException(
+                      "Players must have different pieces.", nameof(players));
+
+            _players.Clear();
+            _players.AddRange(playerList);
+
+            _board.Reset();
+            _currentPlayerIndex = 0;
+            Winner = null;
+            State = GameState.InProgress;
+      }
+
+      public bool MakeMove(int row, int column)
+      {
+            if (State != GameState.InProgress)
+                  return false;
+
+            if (!_board.ApplyMove(row, column, CurrentPlayer.Piece))
+                  return false;
+
+            if (_board.HasWinningLine(row, column))
+            {
+                  State = GameState.Won;
+                  Winner = CurrentPlayer;
+            }
+            else if (_board.IsFull())
+                  State = GameState.Draw;
+            else
+                  SwitchTurn();
+
+            return true;
+      }
+      private void SwitchTurn() => _currentPlayerIndex = (_currentPlayerIndex + 1) % _players.Count;
+
+}
+
+// ==================== Player.cs ====================
+namespace TicTacToe;
+
+public class Player(string name, PlayingPiece piece)
+{
+      public Guid Id { get; } = Guid.NewGuid();
+      public string Name { get; } = name;
+      public PlayingPiece Piece { get; } = piece;
+}
+
+// ==================== Board.cs ====================
+namespace TicTacToe;
+
+public enum PlayingPiece { O, X };
+
+public class Board
+{
+      private const int Size = 3;
+      private readonly PlayingPiece?[,] _cells = new PlayingPiece?[Size, Size];
+
+      internal bool IsFull() => !_cells.Cast<PlayingPiece?>().Any(cell => cell == null);
+
+      internal bool ApplyMove(int row, int column, PlayingPiece piece)
+      {
+            if (!IsValidMove(row, column))
+                  return false;
+            _cells[row, column] = piece;
+            return true;
+      }
+
+      internal bool HasWinningLine(int row, int column)
+      {
+            var piece = _cells[row, column];
+            if (piece == null)
+                  return false;
+
+            bool rowWin = Enumerable.Range(0, Size).All(c => _cells[row, c] == piece);
+            bool colWin = Enumerable.Range(0, Size).All(r => _cells[r, column] == piece);
+            bool mainDiagWin = row == column && Enumerable.Range(0, Size).All(i => _cells[i, i] == piece);
+            bool antiDiagWin = row + column == Size - 1 && Enumerable.Range(0, Size).All(i => _cells[i, Size - 1 - i] == piece);
+
+            return rowWin || colWin || mainDiagWin || antiDiagWin;
+      }
+
+      internal bool IsValidMove(int row, int column) => (
+            row >= 0
+            && column >= 0
+            && row < Size
+            && column < Size
+            && _cells[row, column] == null);
+
+      internal void DisplayBoard()
+      {
+            for (int r = 0; r < Size; r++)
+            {
+                  for (int c = 0; c < Size; c++)
+                  {
+                        string symbol = _cells[r, c]?.ToString() ?? " ";
+                        Console.Write(c < Size - 1 ? $" {symbol} |" : $" {symbol} ");
+                  }
+                  Console.WriteLine();
+                  if (r < Size - 1)
+                        Console.WriteLine(new string('-', Size * 4 - 1));
+            }
+      }
+
+      internal void Reset() => Array.Clear(_cells);
+}
+
