@@ -1,0 +1,471 @@
+﻿// ==================== User.cs ====================
+namespace SplitWise;
+
+public class User(string name)
+{
+      public Guid Id { get; private set; } = Guid.NewGuid();
+      public string Name { get; private set; } = string.IsNullOrWhiteSpace(name)
+            ? throw new ArgumentOutOfRangeException(nameof(name), "Name must be present")
+            : name;
+}
+
+// ==================== UserController.cs ====================
+namespace SplitWise;
+
+public class UserController
+{
+      private readonly Dictionary<Guid, User> _users = [];
+
+      public void AddUser(User user)
+      {
+            ArgumentNullException.ThrowIfNull(user);
+            _users[user.Id] = user;
+      }
+
+      public User? GetUserById(Guid id) => _users.GetValueOrDefault(id);
+}
+
+// ==================== GroupController.cs ====================
+namespace SplitWise;
+
+public class GroupController
+{
+      private readonly Dictionary<Guid, Group> _groups = [];
+
+      public Guid CreateGroup(IEnumerable<User> users, string? name, string? description)
+      {
+            var group = new Group(users, name, description);
+            _groups.Add(group.Id, group);
+            return group.Id;
+      }
+
+      public Group? GetGroupById(Guid id) => _groups.GetValueOrDefault(id);
+}
+
+// ==================== Group.cs ====================
+namespace SplitWise;
+
+public class Group(IEnumerable<User> users, string? name, string? description)
+{
+      private readonly List<User> _users = [.. users ?? throw new ArgumentNullException(nameof(users))];
+      private readonly List<Expense> _expenses = [];
+      private readonly BalanceSheet _balanceSheet = new();
+
+      public Guid Id { get; private set; } = Guid.NewGuid();
+      public string? Name { get; private set; } = name;
+      public string? Description { get; private set; } = description;
+
+      public IReadOnlyList<User> Users => _users.AsReadOnly();
+      public IReadOnlyList<Expense> Expenses => _expenses.AsReadOnly();
+
+      public void AddUser(User user)
+      {
+            ArgumentNullException.ThrowIfNull(user);
+            if (_users.All(u => u.Id != user.Id))
+                  _users.Add(user);
+      }
+
+      public decimal GetBalance(Guid debtorId, Guid creditorId) =>
+            _balanceSheet.GetBalance(debtorId, creditorId);
+
+      public void SettleBalance(Guid paidBy, Guid paidTo, decimal amount) =>
+            _balanceSheet.SettleDebt(paidBy, paidTo, amount);
+
+      public void AddExpense(
+            User paidBy,
+            decimal amount,
+            string? description,
+            ISplitStrategy strategy,
+            IReadOnlyList<User>? participants = null)
+      {
+            ArgumentNullException.ThrowIfNull(paidBy);
+            ArgumentNullException.ThrowIfNull(strategy);
+
+            if (amount <= 0)
+                  throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive");
+
+            if (_users.All(u => u.Id != paidBy.Id))
+                  throw new InvalidOperationException("Payer must be a member of the group.");
+
+            var targetUsers = participants ?? _users.AsReadOnly();
+            if (targetUsers.Count == 0)
+                  throw new ArgumentException("At least one participant is required.", nameof(participants));
+
+            foreach (var participant in targetUsers)
+            {
+                  if (_users.All(u => u.Id != participant.Id))
+                        throw new InvalidOperationException($"Participant '{participant.Name}' is not a member of the group.");
+            }
+
+            var splits = strategy.CalculateSplits(amount, targetUsers);
+            var expense = new Expense(paidBy, amount, description, splits);
+
+            _expenses.Add(expense);
+            _balanceSheet.AddExpense(expense);
+      }
+}
+
+// ==================== Expense.cs ====================
+namespace SplitWise;
+
+public class Expense
+{
+      private readonly List<Split> _splits;
+
+      public Guid Id { get; private set; } = Guid.NewGuid();
+      public string? Description { get; set; }
+      public User PaidBy { get; private set; }
+      public decimal Amount { get; private set; }
+      public IReadOnlyList<Split> Splits => _splits.AsReadOnly();
+
+      public Expense(User paidBy, decimal amount, string? description, IEnumerable<Split> splits)
+      {
+            PaidBy = paidBy ?? throw new ArgumentNullException(nameof(paidBy), "User making the payment must be mentioned");
+            if (amount <= 0)
+                  throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive");
+
+            ArgumentNullException.ThrowIfNull(splits);
+            _splits = [.. splits];
+
+            Amount = amount;
+            Description = description;
+      }
+}
+
+// ==================== ISplitStrategy.cs ====================
+namespace SplitWise;
+
+public interface ISplitStrategy
+{
+      List<Split> CalculateSplits(decimal amount, IReadOnlyList<User> users);
+}
+
+// ==================== EqualSplittingStrategy.cs ====================
+namespace SplitWise;
+
+public class EqualSplittingStrategy : ISplitStrategy
+{
+      public List<Split> CalculateSplits(decimal amount, IReadOnlyList<User> users)
+      {
+            ArgumentNullException.ThrowIfNull(users);
+            if (users.Count == 0)
+                  throw new ArgumentException("Users list cannot be empty.", nameof(users));
+            if (amount <= 0)
+                  throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive.");
+
+            var baseShare = Math.Floor((amount / users.Count) * 100m) / 100m;
+            var remainderCents = (int)Math.Round((amount - (baseShare * users.Count)) * 100m, MidpointRounding.AwayFromZero);
+
+            var splits = new List<Split>(users.Count);
+            for (int i = 0; i < users.Count; i++)
+            {
+                  var share = baseShare + (i < remainderCents ? 0.01m : 0m);
+                  splits.Add(new Split(users[i], share));
+            }
+
+            return splits;
+      }
+}
+
+// ==================== Split.cs ====================
+namespace SplitWise;
+
+public record Split(User User, decimal Amount);
+
+// ==================== BalanceSheet.cs ====================
+namespace SplitWise;
+
+public class BalanceSheet
+{
+      // Invariant: _debts[debtorId][creditorId] > 0, and reverse direction never coexists.
+      private readonly Dictionary<Guid, Dictionary<Guid, decimal>> _debts = [];
+
+      public decimal GetBalance(Guid debtorId, Guid creditorId)
+      {
+            if (debtorId == creditorId) return 0m;
+            return _debts.TryGetValue(debtorId, out var debts)
+                  ? debts.GetValueOrDefault(creditorId, 0m)
+                  : 0m;
+      }
+
+      public void AddExpense(Expense expense)
+      {
+            ArgumentNullException.ThrowIfNull(expense);
+
+            var creditorId = expense.PaidBy.Id;
+            foreach (var split in expense.Splits)
+            {
+                  if (split.User.Id == creditorId || split.Amount <= 0m)
+                        continue;
+
+                  AddDirectedDebt(debtorId: split.User.Id, creditorId: creditorId, amount: split.Amount);
+            }
+      }
+
+      public void SettleDebt(Guid paidBy, Guid paidTo, decimal amount)
+      {
+            if (amount <= 0m)
+                  throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive.");
+            if (paidBy == paidTo)
+                  throw new ArgumentException("Cannot settle debt with oneself.", nameof(paidTo));
+
+            var currentDebt = GetBalance(paidBy, paidTo);
+            if (amount > currentDebt)
+                  throw new InvalidOperationException($"Settlement amount ({amount}) exceeds owed balance ({currentDebt}).");
+
+            SetBalance(paidBy, paidTo, currentDebt - amount);
+      }
+
+      private void AddDirectedDebt(Guid debtorId, Guid creditorId, decimal amount)
+      {
+            if (debtorId == creditorId || amount <= 0m)
+                  return;
+
+            var reverseDebt = GetBalance(creditorId, debtorId);
+            if (reverseDebt > 0m)
+            {
+                  if (amount < reverseDebt)
+                  {
+                        SetBalance(creditorId, debtorId, reverseDebt - amount);
+                        return;
+                  }
+
+                  if (amount == reverseDebt)
+                  {
+                        SetBalance(creditorId, debtorId, 0m);
+                        return;
+                  }
+
+                  // Cancel reverse debt completely and flip remainder
+                  SetBalance(creditorId, debtorId, 0m);
+                  amount -= reverseDebt;
+            }
+
+            var currentDebt = GetBalance(debtorId, creditorId);
+            SetBalance(debtorId, creditorId, currentDebt + amount);
+      }
+
+      private void SetBalance(Guid debtorId, Guid creditorId, decimal amount)
+      {
+            if (amount <= 0m)
+            {
+                  if (_debts.TryGetValue(debtorId, out var debts))
+                  {
+                        debts.Remove(creditorId);
+                        if (debts.Count == 0)
+                              _debts.Remove(debtorId);
+                  }
+                  return;
+            }
+
+            if (!_debts.TryGetValue(debtorId, out var creditorMap))
+            {
+                  creditorMap = [];
+                  _debts[debtorId] = creditorMap;
+            }
+
+            creditorMap[creditorId] = amount;
+      }
+}
+
+// ==================== Program.cs ====================
+using SplitWise;
+
+using SplitWise;
+
+// ==================== Setup ====================
+
+var userController = new UserController();
+var groupController = new GroupController();
+
+var alice = new User("Alice");
+var bob = new User("Bob");
+var charlie = new User("Charlie");
+
+userController.AddUser(alice);
+userController.AddUser(bob);
+userController.AddUser(charlie);
+
+var groupId = groupController.CreateGroup(
+    [alice, bob, charlie],
+    "Goa Trip",
+    "Trip expenses"
+);
+
+var group = groupController.GetGroupById(groupId)!;
+var equalStrategy = new EqualSplittingStrategy();
+
+Console.WriteLine($"Group: {group.Name}");
+Console.WriteLine($"Members: {string.Join(", ", group.Users.Select(u => u.Name))}");
+
+
+// ==================== Expense 1 ====================
+// Alice pays 900 for everyone.
+// Bob owes Alice 300.
+// Charlie owes Alice 300.
+
+group.AddExpense(
+    alice,
+    900m,
+    "Dinner",
+    equalStrategy
+);
+
+PrintLatestExpense(group);
+PrintBalances(group);
+
+
+// ==================== Expense 2 ====================
+// Bob pays 600 for everyone.
+// Alice's debt to Bob cancels 200 of Bob's existing debt.
+// Bob now owes Alice 100.
+// Charlie additionally owes Bob 200.
+
+group.AddExpense(
+    bob,
+    600m,
+    "Cab",
+    equalStrategy
+);
+
+PrintLatestExpense(group);
+PrintBalances(group);
+
+
+// ==================== Expense 3 ====================
+// Partial participation: Alice and Charlie.
+// Charlie pays 1000.
+// Alice owes Charlie 500.
+// Existing reverse debt of 300 is cancelled.
+// Alice now owes Charlie 200.
+
+group.AddExpense(
+    charlie,
+    1000m,
+    "Shopping",
+    equalStrategy,
+    [alice, charlie]
+);
+
+PrintLatestExpense(group);
+PrintBalances(group);
+
+
+// ==================== Settlement 1 ====================
+// Bob partially settles his debt to Alice.
+
+Console.WriteLine("\nBob pays Alice 50");
+
+group.SettleBalance(bob.Id, alice.Id, 50m);
+
+PrintBalances(group);
+
+
+// ==================== Settlement 2 ====================
+// Bob completely settles his remaining debt to Alice.
+
+Console.WriteLine("\nBob pays Alice another 50");
+
+group.SettleBalance(bob.Id, alice.Id, 50m);
+
+PrintBalances(group);
+
+
+// ==================== Expense 4 ====================
+// Test rounding: 100 divided among three users.
+// Alice:   33.34
+// Bob:     33.33
+// Charlie: 33.33
+
+group.AddExpense(
+    alice,
+    100m,
+    "Snacks",
+    equalStrategy
+);
+
+PrintLatestExpense(group);
+PrintBalances(group);
+
+
+// ==================== Invalid Settlement ====================
+
+Console.WriteLine("\nAttempting invalid settlement:");
+
+try
+{
+      group.SettleBalance(bob.Id, alice.Id, 10000m);
+}
+catch (InvalidOperationException ex)
+{
+      Console.WriteLine($"Rejected: {ex.Message}");
+}
+
+
+// ==================== Final Summary ====================
+
+Console.WriteLine("\n========== FINAL SUMMARY ==========");
+
+Console.WriteLine($"Total expenses: {group.Expenses.Count}");
+Console.WriteLine($"Total amount: {group.Expenses.Sum(e => e.Amount):F2}");
+
+PrintBalances(group);
+
+
+// ==================== Helper Methods ====================
+
+static void PrintLatestExpense(Group group)
+{
+      var expense = group.Expenses.Last();
+
+      Console.WriteLine("\n========================================");
+      Console.WriteLine($"Expense: {expense.Description}");
+      Console.WriteLine($"Paid by: {expense.PaidBy.Name}");
+      Console.WriteLine($"Amount: {expense.Amount:F2}");
+
+      Console.WriteLine("Splits:");
+
+      foreach (var split in expense.Splits)
+      {
+            Console.WriteLine(
+                $"  {split.User.Name}: {split.Amount:F2}");
+      }
+
+      Console.WriteLine(
+          $"Total split amount: {expense.Splits.Sum(s => s.Amount):F2}");
+}
+
+static void PrintBalances(Group group)
+{
+      Console.WriteLine("\nOutstanding balances:");
+
+      bool hasOutstandingDebt = false;
+
+      foreach (var debtor in group.Users)
+      {
+            foreach (var creditor in group.Users)
+            {
+                  if (debtor.Id == creditor.Id)
+                        continue;
+
+                  var balance = group.GetBalance(
+                      debtor.Id,
+                      creditor.Id
+                  );
+
+                  if (balance <= 0m)
+                        continue;
+
+                  hasOutstandingDebt = true;
+
+                  Console.WriteLine(
+                      $"  {debtor.Name} owes {creditor.Name}: {balance:F2}");
+            }
+      }
+
+      if (!hasOutstandingDebt)
+            Console.WriteLine("  All balances settled.");
+
+      Console.WriteLine("----------------------------------------");
+}
+
