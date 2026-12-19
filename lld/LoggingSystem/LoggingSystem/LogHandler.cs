@@ -16,16 +16,19 @@ public abstract class LogHandler
 
     public void SetNext(LogHandler nextHandler)
     {
-        _nextHandler = nextHandler;
+        _nextHandler = nextHandler ?? throw new ArgumentNullException(nameof(nextHandler));
     }
 
     public void AddAppender(ILogAppender appender)
     {
+        ArgumentNullException.ThrowIfNull(appender);
         _appenders.Add(appender);
     }
 
     public void Log(LogLevel level, string message)
     {
+        ArgumentNullException.ThrowIfNull(message);
+
         if (_thresholdLevel == level)
             Handle(message);
         else

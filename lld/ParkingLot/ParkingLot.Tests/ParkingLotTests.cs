@@ -31,16 +31,29 @@ public class ParkingLotTests
     {
         var lot = CreateLot(motorSpots: 0, carSpots: 1, truckSpots: 0, hourlyRate: 25m);
         var car = new Vehicle("KA-01-AB-1234", VehicleType.Car);
-        var entry = new DateTimeOffset(2026, 11, 23, 10, 00, 00, TimeSpan.Zero);
-        var exit = entry.AddHours(2).AddMinutes(15); // 2.25h -> 3 billable hours
 
         var ticket = lot.ParkVehicle(car);
+        var exit = ticket.EntryTime.AddHours(2).AddMinutes(15); // 2.25h -> 3 billable hours
         var fee = lot.UnParkVehicle(ticket.TicketId, exit);
 
         Assert.Equal(TicketStatus.Closed, ticket.TicketStatus);
         Assert.Equal(exit, ticket.ExitTime);
         Assert.Equal(75m, fee);
         Assert.All(lot.Floors.SelectMany(f => f.Spots), s => Assert.True(s.IsAvailable));
+    }
+
+    [Fact]
+    public void UnParkVehicle_InvalidExitTime_DoesNotConsumeTicketOrReleaseSpot()
+    {
+        var lot = CreateLot(motorSpots: 0, carSpots: 1, truckSpots: 0);
+        var ticket = lot.ParkVehicle(new Vehicle("CAR-INVALID-EXIT", VehicleType.Car));
+
+        Assert.Throws<ArgumentException>(() =>
+            lot.UnParkVehicle(ticket.TicketId, ticket.EntryTime.AddTicks(-1)));
+
+        Assert.Equal(TicketStatus.Active, ticket.TicketStatus);
+        Assert.False(lot.Floors.SelectMany(f => f.Spots).Single().IsAvailable);
+        Assert.Equal(20m, lot.UnParkVehicle(ticket.TicketId, ticket.EntryTime.AddHours(1)));
     }
 
     [Fact]

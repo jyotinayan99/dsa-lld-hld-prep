@@ -26,7 +26,9 @@ public:
                 grid[i][j] = 0;
 
                 while (!s.empty()) {
-                    auto [x, y] = s.top();
+                    const auto cell = s.top();
+                    const int x = cell.first;
+                    const int y = cell.second;
                     s.pop();
 
                     for (int k = 0; k < 4; k++) {

@@ -3,6 +3,13 @@ build/
 *.out
 *.o
 *.obj
+*.a
+*.dll
+*.dylib
+*.lib
+*.pdb
+*.so
+*.class
 input.txt
 output.txt
 
@@ -53,6 +60,7 @@ coverage*.xml
 *.log
 *.cache
 *~
+~$*
 .DS_Store
 Thumbs.db
 

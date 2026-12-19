@@ -68,12 +68,20 @@ public class ParkingLot
     {
         var effectiveExit = exitTime ?? DateTimeOffset.UtcNow;
 
-        if (!_activeTickets.TryRemove(ticketId, out var entry))
+        if (!_activeTickets.TryGetValue(ticketId, out var entry))
+            throw new KeyNotFoundException($"Active ticket with id {ticketId} not found");
+
+        if (effectiveExit < entry.Ticket.EntryTime)
+            throw new ArgumentException("Exit time cannot be earlier than entry time", nameof(exitTime));
+
+        var total = _pricingStrategy.CalculateTotal(entry.Ticket, effectiveExit);
+
+        if (!_activeTickets.TryRemove(ticketId, out entry))
             throw new KeyNotFoundException($"Active ticket with id {ticketId} not found");
 
         var (ticket, spot) = entry;
         spot.Release();
         ticket.Close(effectiveExit);
-        return _pricingStrategy.CalculateTotal(ticket, effectiveExit);
+        return total;
     }
 }

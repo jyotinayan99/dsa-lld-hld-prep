@@ -4,5 +4,5 @@ public class ErrorLogHandler : LogHandler
 {
       public ErrorLogHandler() : base(LogLevel.Error) { }
 
-      protected override void Handle(string message) => Console.WriteLine($"[ERROR] {message}");
+      protected override void Handle(string message) => Write($"[ERROR] {message}");
 }

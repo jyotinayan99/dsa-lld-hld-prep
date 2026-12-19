@@ -28,7 +28,9 @@ int orangesRotting(vector<vector<int>> &g)
         ++minutes;
         while (count--)
         {
-            auto [r, c] = q.front();
+            const auto cell = q.front();
+            const int r = cell.first;
+            const int c = cell.second;
             q.pop();
             for (int k = 0; k < 4; ++k)
             {

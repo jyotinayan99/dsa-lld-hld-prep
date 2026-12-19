@@ -46,7 +46,9 @@ public:
 
             while (!pacific.empty())
             {
-                  auto [r, c] = pacific.front();
+                  const auto cell = pacific.front();
+                  const int r = cell.first;
+                  const int c = cell.second;
                   pacific.pop();
                   for (int i = 0; i < 4; i++)
                   {
@@ -63,7 +65,9 @@ public:
 
             while (!atlantic.empty())
             {
-                  auto [r, c] = atlantic.front();
+                  const auto cell = atlantic.front();
+                  const int r = cell.first;
+                  const int c = cell.second;
                   atlantic.pop();
                   for (int i = 0; i < 4; i++)
                   {
